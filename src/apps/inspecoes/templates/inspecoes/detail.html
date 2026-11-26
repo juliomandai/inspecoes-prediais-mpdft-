@@ -47,6 +47,11 @@
       <a href="{% url 'inspecoes:inspecao_analise' inspecao.pk %}" class="btn btn-primary btn-sm">
         <i class="bi bi-clipboard2-data"></i> Análise Geral
       </a>
+      {% if inspecao.status_geral != 'finalizada' %}
+      <a href="{% url 'inspecoes:relatorio_final_painel' inspecao.pk %}" class="btn btn-outline-success btn-sm">
+        <i class="bi bi-file-earmark-text"></i> Relatório Final de Inspeção
+      </a>
+      {% endif %}
       {% endif %}
       {% if backup_salvo %}
       <a href="{% url 'inspecoes:backup_download' inspecao.pk %}" class="btn btn-success btn-sm no-print"

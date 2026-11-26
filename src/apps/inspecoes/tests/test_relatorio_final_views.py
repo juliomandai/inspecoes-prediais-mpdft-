@@ -74,6 +74,22 @@ def test_painel_nega_acesso_a_quem_nao_participou(client, inspecao_com_profissio
 
 
 @pytest.mark.django_db
+def test_detail_mostra_link_do_relatorio_final_antes_de_finalizar(client, inspecao_com_profissionais):
+    """O link para o painel do Relatório Final (onde fica o descritivo da
+    edificação) precisa aparecer mesmo com a inspeção em andamento — editar
+    o descritivo não deveria depender de finalizar as 3 especialidades."""
+    U = get_user_model()
+    civil = U.objects.create_user(username='ana', password='1', first_name='Ana', last_name='Civil')
+    client.force_login(civil)
+
+    resp = client.get(reverse('inspecoes:detail', kwargs={'pk': inspecao_com_profissionais.pk}))
+
+    assert resp.status_code == 200
+    assert inspecao_com_profissionais.status_geral == 'em_andamento'
+    assert reverse('inspecoes:relatorio_final_painel', kwargs={'pk': inspecao_com_profissionais.pk}) in resp.content.decode()
+
+
+@pytest.mark.django_db
 def test_editar_descritivo_pelo_painel(client, inspecao_com_profissionais):
     U = get_user_model()
     civil = U.objects.create_user(username='ana', password='1', first_name='Ana', last_name='Civil')
