@@ -35,13 +35,16 @@
 </div>
 
 <div class="card mb-4">
-  <div class="card-header"><h5 class="mb-0">Descritivo da edificação</h5></div>
+  <div class="card-header"><h5 class="mb-0">Introdução</h5></div>
   <div class="card-body">
     <form method="post" action="{% url 'inspecoes:relatorio_final_editar_descritivo' inspecao.pk %}">
       {% csrf_token %}
+      <p class="text-muted small mb-2">(Descreva brevemente o uso/destinação da edificação, as características
+        construtivas gerais e qualquer contexto relevante para a inspeção. Área construída, pavimentos e data
+        de inauguração já aparecem automaticamente no quadro de identificação do laudo — não repita aqui.)</p>
       {{ descritivo_form.descritivo }}
       <div class="form-text">Reutilizado em todo relatório desta edificação — editar aqui não cria uma nova versão sozinho.</div>
-      <button type="submit" class="btn btn-outline-primary btn-sm mt-2">Salvar descritivo</button>
+      <button type="submit" class="btn btn-outline-primary btn-sm mt-2">Salvar Introdução</button>
     </form>
   </div>
 </div>

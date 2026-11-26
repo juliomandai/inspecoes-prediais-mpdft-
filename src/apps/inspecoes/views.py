@@ -782,9 +782,9 @@ def relatorio_final_editar_descritivo(request, pk):
     form = DescritivoEdificacaoForm(request.POST, instance=inspecao.edificacao)
     if form.is_valid():
         form.save()
-        messages.success(request, 'Descritivo da edificação atualizado.')
+        messages.success(request, 'Introdução atualizada.')
     else:
-        messages.error(request, 'Não foi possível salvar o descritivo.')
+        messages.error(request, 'Não foi possível salvar a introdução.')
     return redirect('inspecoes:relatorio_final_painel', pk=pk)
 
 

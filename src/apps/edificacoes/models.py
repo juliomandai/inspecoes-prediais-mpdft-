@@ -22,9 +22,13 @@ class Edificacao(SoftDeleteModel):
     )
     data_inauguracao = models.DateField('Data de inauguração', null=True, blank=True)
     descritivo = models.TextField(
-        'Descritivo', blank=True,
-        help_text='Idade, tipo construtivo, uso etc. — reutilizado em todo '
-                   'Relatório Final de Inspeção desta edificação.',
+        'Introdução', blank=True,
+        help_text='Descreva brevemente o uso/destinação da edificação, as '
+                   'características construtivas gerais e qualquer contexto '
+                   'relevante para a inspeção. Área construída, pavimentos e '
+                   'data de inauguração já aparecem automaticamente no quadro '
+                   'de identificação do laudo — não repita aqui. Reutilizado '
+                   'em todo Relatório Final de Inspeção desta edificação.',
     )
     ativo = models.BooleanField('Ativo', default=True)
     criado_em = models.DateTimeField(auto_now_add=True)

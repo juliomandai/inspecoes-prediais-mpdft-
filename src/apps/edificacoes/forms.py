@@ -68,7 +68,6 @@ class DescritivoEdificacaoForm(forms.ModelForm):
         widgets = {
             'descritivo': forms.Textarea(attrs={'class': 'form-control', 'rows': 5}),
         }
-        labels = {'descritivo': 'Descritivo da edificação'}
 
 
 class ProfissionalForm(forms.ModelForm):
