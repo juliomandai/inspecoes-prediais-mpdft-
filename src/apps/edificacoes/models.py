@@ -25,10 +25,8 @@ class Edificacao(SoftDeleteModel):
         'Introdução', blank=True,
         help_text='Descreva brevemente o uso/destinação da edificação, as '
                    'características construtivas gerais e qualquer contexto '
-                   'relevante para a inspeção. Área construída, pavimentos e '
-                   'data de inauguração já aparecem automaticamente no quadro '
-                   'de identificação do laudo — não repita aqui. Reutilizado '
-                   'em todo Relatório Final de Inspeção desta edificação.',
+                   'relevante para a inspeção. Reutilizado em todo Relatório '
+                   'Final de Inspeção desta edificação.',
     )
     ativo = models.BooleanField('Ativo', default=True)
     criado_em = models.DateTimeField(auto_now_add=True)

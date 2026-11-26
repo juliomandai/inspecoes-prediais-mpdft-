@@ -40,8 +40,7 @@
     <form method="post" action="{% url 'inspecoes:relatorio_final_editar_descritivo' inspecao.pk %}">
       {% csrf_token %}
       <p class="text-muted small mb-2">(Descreva brevemente o uso/destinação da edificação, as características
-        construtivas gerais e qualquer contexto relevante para a inspeção. Área construída, pavimentos e data
-        de inauguração já aparecem automaticamente no quadro de identificação do laudo — não repita aqui.)</p>
+        construtivas gerais e qualquer contexto relevante para a inspeção.)</p>
       {{ descritivo_form.descritivo }}
       <div class="form-text">Reutilizado em todo relatório desta edificação — editar aqui não cria uma nova versão sozinho.</div>
       <button type="submit" class="btn btn-outline-primary btn-sm mt-2">Salvar Introdução</button>
