@@ -1,0 +1,195 @@
+{% extends 'base.html' %}
+{% block title %}Checklist do ambiente — Inspeções Prediais MPDFT{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <div>
+    <h4 class="mb-0"><i class="bi bi-ui-checks"></i> Checklist do ambiente</h4>
+    <small class="text-muted">
+      {{ especialidade.inspecao.edificacao }} &mdash; {{ especialidade.get_especialidade_display }} ({{ especialidade.data_inspecao|date:"d/m/Y" }})
+    </small>
+  </div>
+  <a href="{% url 'inspecoes:detail' especialidade.inspecao.pk %}?aba={{ especialidade.pk }}" class="btn btn-outline-secondary btn-sm">
+    <i class="bi bi-arrow-left"></i> Voltar
+  </a>
+</div>
+
+<form method="post" id="checklist-form"
+      data-esp-pk="{{ especialidade.pk }}"
+      data-detalhe-url="{% url 'inspecoes:detail' especialidade.inspecao.pk %}#pane-{{ especialidade.pk }}">
+  {% csrf_token %}
+
+  <div class="card mb-3">
+    <div class="card-header fw-bold"><i class="bi bi-geo-alt"></i> 1. Ambiente</div>
+    <div class="card-body">
+      <div class="row g-3">
+        <div class="col-md-6">
+          <label for="{{ form.localizacao.id_for_label }}" class="form-label">{{ form.localizacao.label }}</label>
+          {{ form.localizacao }}
+          {% if form.localizacao.errors %}<div class="text-danger small mt-1">{{ form.localizacao.errors }}</div>{% endif %}
+        </div>
+        <div class="col-md-6">
+          <label for="{{ form.sub_localizacao.id_for_label }}" class="form-label">
+            {{ form.sub_localizacao.label }} <span class="text-muted fw-normal">(opcional)</span>
+          </label>
+          {{ form.sub_localizacao }}
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card mb-3">
+    <div class="card-header fw-bold d-flex justify-content-between align-items-center flex-wrap gap-2">
+      <span><i class="bi bi-list-check"></i> 2. Elementos inspecionados</span>
+      <span class="d-flex gap-2">
+        <button type="button" class="btn btn-outline-success btn-sm" id="marcar-todos-conformes">
+          <i class="bi bi-check-all"></i> Restantes como conformes
+        </button>
+        <button type="button" class="btn btn-outline-secondary btn-sm" id="limpar-checklist">Limpar</button>
+      </span>
+    </div>
+    <div class="card-body p-0">
+      {% if not linhas %}
+      <p class="text-muted small p-3 mb-0">
+        Nenhum item cadastrado no checklist. Cadastre os itens em
+        <a href="{% url 'inspecoes:configuracoes' %}">Configurações</a>.
+      </p>
+      {% endif %}
+      {% for linha in linhas %}
+      {% with pk=linha.item.pk %}
+      <div class="border-bottom px-3 py-2 checklist-linha"
+           data-item-pk="{{ pk }}"
+           data-descricao="{{ linha.item.descricao }}"
+           data-grupo="{{ linha.item.grupo_tecnico }}">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+          <div>
+            <strong>{{ linha.item.descricao }}</strong>
+            {% if linha.item.grupo_tecnico %}<br><small class="text-muted">{{ linha.item.grupo_tecnico }}</small>{% endif %}
+          </div>
+          <div class="btn-group" role="group" aria-label="Classificação de {{ linha.item.descricao }}">
+            <input type="radio" class="btn-check" name="item_{{ pk }}" id="item_{{ pk }}_c" value="conforme"
+                   autocomplete="off" {% if linha.situacao == 'conforme' %}checked{% endif %}>
+            <label class="btn btn-outline-success btn-sm" for="item_{{ pk }}_c">Conforme</label>
+            <input type="radio" class="btn-check" name="item_{{ pk }}" id="item_{{ pk }}_nc" value="nao_conforme"
+                   autocomplete="off" {% if linha.situacao == 'nao_conforme' %}checked{% endif %}>
+            <label class="btn btn-outline-danger btn-sm" for="item_{{ pk }}_nc">Não conforme</label>
+            <input type="radio" class="btn-check" name="item_{{ pk }}" id="item_{{ pk }}_na" value="na"
+                   autocomplete="off" {% if linha.situacao == 'na' %}checked{% endif %}>
+            <label class="btn btn-outline-secondary btn-sm" for="item_{{ pk }}_na">Não se aplica</label>
+          </div>
+        </div>
+        <div class="mt-2 checklist-obs {% if linha.situacao != 'nao_conforme' %}d-none{% endif %}">
+          <input type="text" name="obs_{{ pk }}" id="obs_{{ pk }}" class="form-control form-control-sm"
+                 value="{{ linha.obs }}" maxlength="1000"
+                 placeholder="Observação rápida (opcional) — ex.: trinca próxima à porta">
+        </div>
+      </div>
+      {% endwith %}
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="alert alert-light border small">
+    <i class="bi bi-info-circle"></i>
+    Cada item marcado como <strong>Conforme</strong> ou <strong>Não conforme</strong> vira um achado deste ambiente.
+    Itens sem marcação ou "Não se aplica" não geram achado. Os não conformes ficam
+    <span class="badge bg-warning text-dark">Pendente de detalhamento</span> até você completar descrição, GUT e fotos —
+    a especialidade só pode ser finalizada depois disso.
+  </div>
+
+  {% if form.non_field_errors %}
+  <div class="alert alert-danger">{{ form.non_field_errors }}</div>
+  {% endif %}
+
+  <div class="d-flex gap-2 mb-4">
+    <button type="submit" class="btn btn-primary">
+      <i class="bi bi-check-lg"></i> Salvar checklist
+    </button>
+    <a href="{% url 'inspecoes:detail' especialidade.inspecao.pk %}?aba={{ especialidade.pk }}" class="btn btn-outline-secondary">Cancelar</a>
+  </div>
+</form>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+  var form = document.getElementById('checklist-form');
+  var linhas = Array.from(document.querySelectorAll('.checklist-linha'));
+
+  function situacao(linha) {
+    var marcado = linha.querySelector('input.btn-check:checked');
+    return marcado ? marcado.value : '';
+  }
+
+  function atualizarObs(linha) {
+    linha.querySelector('.checklist-obs').classList.toggle('d-none', situacao(linha) !== 'nao_conforme');
+  }
+
+  linhas.forEach(function (linha) {
+    linha.querySelectorAll('input.btn-check').forEach(function (r) {
+      r.addEventListener('change', function () { atualizarObs(linha); });
+    });
+  });
+
+  document.getElementById('marcar-todos-conformes').addEventListener('click', function () {
+    linhas.forEach(function (linha) {
+      if (!situacao(linha)) linha.querySelector('input[value="conforme"]').checked = true;
+      atualizarObs(linha);
+    });
+  });
+
+  document.getElementById('limpar-checklist').addEventListener('click', function () {
+    linhas.forEach(function (linha) {
+      linha.querySelectorAll('input.btn-check').forEach(function (r) { r.checked = false; });
+      atualizarObs(linha);
+    });
+  });
+
+  // ── Offline: cada item avaliado entra na fila de achados pendentes ─────────
+  form.addEventListener('submit', async function (e) {
+    if (navigator.onLine) return; // online → envio normal
+    e.preventDefault();
+
+    var localizacao = document.getElementById('id_localizacao').value;
+    var subLocalizacao = document.getElementById('id_sub_localizacao').value.trim();
+    if (!localizacao) { alert('Selecione a localização do ambiente.'); return; }
+
+    var espPk = parseInt(form.dataset.espPk);
+    var lista = [];
+    linhas.forEach(function (linha) {
+      var s = situacao(linha);
+      if (s !== 'conforme' && s !== 'nao_conforme') return;
+      var naoConforme = s === 'nao_conforme';
+      lista.push({
+        esp_pk: espPk,
+        localizacao: localizacao,
+        sub_localizacao: subLocalizacao,
+        verificacao: linha.dataset.descricao,
+        grupo_tecnico: linha.dataset.grupo,
+        em_conformidade: !naoConforme,
+        descricao_nao_conformidade: naoConforme ? linha.querySelector('.checklist-obs input').value.trim() : '',
+        requisito_afetado: '',
+        gravidade: 1, urgencia: 1, tendencia: 1,
+        prioridade_risco: 3,
+        recomendacao: '',
+        direcionamento: 'manutencao',
+        prazo_meses: 12,
+        pendente_detalhamento: naoConforme,
+      });
+    });
+    if (!lista.length) { alert('Classifique ao menos um item como "Conforme" ou "Não conforme".'); return; }
+
+    var btn = form.querySelector('button[type=submit]');
+    if (btn) { btn.disabled = true; btn.innerHTML = '<i class="bi bi-hourglass"></i> Salvando...'; }
+    try {
+      await window.salvarAchadosOfflineEmLote(lista);
+      if (window.verificarArmazenamento) window.verificarArmazenamento();
+      window.location.href = form.dataset.detalheUrl;
+    } catch (err) {
+      if (btn) { btn.disabled = false; btn.innerHTML = '<i class="bi bi-check-lg"></i> Salvar checklist'; }
+      alert('Erro ao salvar offline: ' + err.message);
+    }
+  });
+})();
+</script>
+{% endblock %}

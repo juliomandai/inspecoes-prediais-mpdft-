@@ -147,8 +147,11 @@ class AchadoQuerySet(SoftDeleteQuerySet):
     """Consultas do módulo Acompanhamento — ficam com o model, não espalhadas pelas views."""
 
     def acompanhamento(self):
-        """Achados de todas as inspeções que demandam ação (não conformes)."""
-        return self.filter(gut_total__gt=0).select_related('especialidade__inspecao__edificacao')
+        """Achados de todas as inspeções que demandam ação (não conformes já detalhados)."""
+        return (
+            self.filter(gut_total__gt=0, pendente_detalhamento=False)
+            .select_related('especialidade__inspecao__edificacao')
+        )
 
     def com_filtros_acompanhamento(self, form):
         """Aplica os filtros combináveis do AcompanhamentoFilterForm (localidade, especialidade, status)."""
@@ -255,6 +258,11 @@ class Achado(SoftDeleteModel):
     recomendacao = models.TextField('Recomendação técnica', blank=True)
     direcionamento = models.CharField('Direcionamento', max_length=30, choices=DIRECIONAMENTO_CHOICES, default='manutencao')
     prazo_meses = models.IntegerField('Prazo para resolução', choices=PRAZO_CHOICES, default=12)
+    pendente_detalhamento = models.BooleanField(
+        'Pendente de detalhamento', default=False,
+        help_text='Não conforme gerado pelo checklist do ambiente, ainda sem '
+                   'descrição/GUT completos. Bloqueia a finalização da especialidade.',
+    )
 
     # ── Acompanhamento (gestão do ciclo de vida — módulo "Acompanhamento") ──────
     # Estes campos são preenchidos no módulo Acompanhamento, não no registro do
@@ -372,6 +380,28 @@ class OpcaoCampo(SoftDeleteModel):
 
     def __str__(self):
         return f'{self.get_campo_display()}: {self.label}'
+
+
+class ItemChecklist(SoftDeleteModel):
+    """Elemento avaliado no checklist do ambiente (Engenharia Civil) — cada
+    item classificado como conforme/não conforme vira um Achado próprio."""
+    descricao = models.CharField('Item de verificação', max_length=300)
+    grupo_tecnico = models.CharField('Grupo técnico padrão', max_length=200, blank=True)
+    ordem = models.PositiveIntegerField('Ordem', default=0)
+
+    class Meta:
+        ordering = ['ordem', 'descricao']
+        verbose_name = 'Item do checklist de ambiente'
+        verbose_name_plural = 'Itens do checklist de ambiente'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['descricao'], condition=Q(excluido_em__isnull=True),
+                name='unique_item_checklist_descricao',
+            ),
+        ]
+
+    def __str__(self):
+        return self.descricao
 
 
 def foto_upload_path(instance, filename):

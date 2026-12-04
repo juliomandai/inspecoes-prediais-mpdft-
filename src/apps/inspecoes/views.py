@@ -9,6 +9,7 @@ from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.core.paginator import Paginator
 from django.core.exceptions import RequestDataTooBig
+from django.db import transaction
 from django.db.models import Count, Q, Min, Max
 from django.http import JsonResponse, HttpResponse
 from django.shortcuts import render, get_object_or_404, redirect
@@ -22,12 +23,13 @@ from django.utils import timezone
 from .models import (
     Inspecao, InspecaoEspecialidade, Achado, Foto, OpcaoCampo, LogAcesso,
     VisitaTecnica, VisitaFoto, EncaminhamentoHistorico, RelatorioFinalInspecao,
+    ItemChecklist,
 )
 from .forms import (
     InspecaoForm, EspecialidadeForm, AchadoForm, InspecaoFilterForm,
     VisitaTecnicaForm, VisitaFilterForm, SignUpForm,
     AcompanhamentoFilterForm, ReclassificarForm, AcompanhamentoAchadoForm,
-    ConclusaoEspecialidadeForm,
+    ConclusaoEspecialidadeForm, ChecklistAmbienteForm, choices_grupo_tecnico,
 )
 from apps.edificacoes.forms import DescritivoEdificacaoForm
 from apps.edificacoes.models import Profissional
@@ -518,6 +520,14 @@ def especialidade_finalizar(request, pk):
     if not esp.conclusao.strip():
         messages.error(request, 'Não é possível finalizar sem preencher a conclusão e os direcionamentos.')
         return _redirect_detail(esp.inspecao_id, esp.pk)
+    pendentes = esp.achados.filter(pendente_detalhamento=True).count()
+    if pendentes:
+        messages.error(
+            request,
+            f'Não é possível finalizar: {pendentes} achado(s) não conforme(s) do checklist '
+            f'ainda pendente(s) de detalhamento (descrição, GUT, fotos etc.).',
+        )
+        return _redirect_detail(esp.inspecao_id, esp.pk)
     esp.status = 'finalizada'
     esp.save(update_fields=['status', 'atualizado_em'])
     messages.success(request, f'{esp.get_especialidade_display()} finalizada.')
@@ -897,6 +907,56 @@ def achado_create(request, esp_pk):
 
 
 @login_required
+def achado_checklist(request, esp_pk):
+    """Checklist do ambiente (só Engenharia Civil): um achado por item
+    classificado; os não conformes ficam pendentes de detalhamento."""
+    esp = get_object_or_404(
+        InspecaoEspecialidade.objects.select_related('inspecao__edificacao'),
+        pk=esp_pk, especialidade='civil',
+    )
+    if not esp.pode_editar:
+        messages.error(request, 'Não é possível adicionar achados a uma especialidade finalizada. Reabra primeiro.')
+        return _redirect_detail(esp.inspecao_id, esp.pk)
+    itens = list(ItemChecklist.objects.all())
+    form = ChecklistAmbienteForm(request.POST or None, itens=itens)
+    if form.is_valid():
+        localizacao = form.cleaned_data['localizacao']
+        sub_localizacao = form.cleaned_data['sub_localizacao']
+        avaliados = form.cleaned_data['itens_avaliados']
+        with transaction.atomic():
+            for item, situacao, obs in avaliados:
+                nao_conforme = situacao == ChecklistAmbienteForm.NAO_CONFORME
+                Achado.objects.create(
+                    especialidade=esp,
+                    localizacao=localizacao,
+                    sub_localizacao=sub_localizacao,
+                    verificacao=item.descricao,
+                    grupo_tecnico=item.grupo_tecnico,
+                    em_conformidade=not nao_conforme,
+                    descricao_nao_conformidade=obs,
+                    pendente_detalhamento=nao_conforme,
+                )
+        nao_conformes = sum(1 for _, s, _ in avaliados if s == ChecklistAmbienteForm.NAO_CONFORME)
+        ambiente = f'{localizacao} / {sub_localizacao}' if sub_localizacao else localizacao
+        _log(request, 'achado_criado',
+             f'Checklist do ambiente "{ambiente}": {len(avaliados)} achado(s) criado(s) em '
+             f'{esp.get_especialidade_display()} — "{esp.inspecao.edificacao}".')
+        msg = f'{len(avaliados)} achado(s) registrado(s) para "{ambiente}".'
+        if nao_conformes:
+            msg += f' {nao_conformes} não conforme(s) aguardando detalhamento.'
+        messages.success(request, msg)
+        return _redirect_detail(esp.inspecao_id, esp.pk)
+    return render(request, 'inspecoes/achado_checklist.html', {
+        'form': form,
+        'especialidade': esp,
+        'linhas': [
+            {'item': i, 'situacao': request.POST.get(f'item_{i.pk}', ''), 'obs': request.POST.get(f'obs_{i.pk}', '')}
+            for i in itens
+        ],
+    })
+
+
+@login_required
 def achado_detail(request, pk):
     achado = get_object_or_404(
         Achado.objects.select_related('especialidade__inspecao__edificacao').prefetch_related('fotos'),
@@ -913,7 +973,9 @@ def achado_update(request, pk):
         return _redirect_detail(achado.especialidade.inspecao_id, achado.especialidade_id)
     form = AchadoForm(request.POST or None, instance=achado)
     if form.is_valid():
-        form.save()
+        achado = form.save(commit=False)
+        achado.pendente_detalhamento = False
+        achado.save()
         messages.success(request, 'Achado atualizado com sucesso.')
         return _redirect_detail(achado.especialidade.inspecao_id, achado.especialidade_id)
     return render(request, 'inspecoes/achado_form.html', {
@@ -1268,6 +1330,7 @@ def achado_sincronizar(request):
             recomendacao='' if em_conformidade else dados.get('recomendacao', ''),
             direcionamento=dados.get('direcionamento', 'manutencao'),
             prazo_meses=int(dados.get('prazo_meses', 12)),
+            pendente_detalhamento=bool(dados.get('pendente_detalhamento')) and not em_conformidade,
         )
     except Exception as e:
         return JsonResponse({'erro': f'Erro ao criar achado: {e}'}, status=400)
@@ -1397,6 +1460,10 @@ def achado_sincronizar_edicao(request, pk):
                       'grupo_tecnico', 'recomendacao', 'direcionamento'):
             if campo in dados:
                 setattr(achado, campo, dados[campo] or '')
+
+    campos_de_detalhamento = ('em_conformidade', 'gravidade', 'urgencia', 'tendencia', 'descricao_nao_conformidade')
+    if any(c in dados for c in campos_de_detalhamento):
+        achado.pendente_detalhamento = False
 
     achado.save()
 
@@ -2207,6 +2274,7 @@ def _gerar_zip_backup(inspecao):
                 'prioridade_risco': achado.prioridade_risco,
                 'prazo_meses': achado.get_prazo_meses_display() if not achado.em_conformidade else '',
                 'direcionamento': achado.get_direcionamento_display() if not achado.em_conformidade else '',
+                'pendente_detalhamento': achado.pendente_detalhamento,
                 'fotos': [],
             }
             for foto in achado.fotos.all():
@@ -2380,6 +2448,7 @@ def _restaurar_backup(arquivo_zip, request):
                     prioridade_risco=prioridade,
                     direcionamento=direcao,
                     prazo_meses=prazo,
+                    pendente_detalhamento=bool(achado_data.get('pendente_detalhamento')) and not em_conf,
                 )
 
                 # Restaurar fotos do ZIP
@@ -2493,6 +2562,26 @@ def configuracoes(request):
             except OpcaoCampo.DoesNotExist:
                 messages.error(request, 'Opção não encontrada ou não pode ser removida.')
 
+        elif action == 'checklist_add':
+            descricao = request.POST.get('descricao', '').strip()
+            grupo = request.POST.get('grupo_tecnico', '').strip()
+            if not descricao:
+                messages.error(request, 'O nome do item não pode ficar em branco.')
+            elif ItemChecklist.objects.filter(descricao__iexact=descricao).exists():
+                messages.error(request, f'O item "{descricao}" já existe no checklist.')
+            else:
+                ultima = ItemChecklist.objects.aggregate(m=Max('ordem'))['m'] or 0
+                ItemChecklist.objects.create(descricao=descricao, grupo_tecnico=grupo, ordem=ultima + 1)
+                messages.success(request, f'Item "{descricao}" adicionado ao checklist do ambiente.')
+
+        elif action == 'checklist_delete':
+            item = ItemChecklist.objects.filter(pk=request.POST.get('item_id')).first()
+            if item:
+                item.excluir(request.user)
+                messages.success(request, f'Item "{item.descricao}" removido do checklist do ambiente.')
+            else:
+                messages.error(request, 'Item não encontrado.')
+
         return redirect('inspecoes:configuracoes')
 
     opcoes_qs = OpcaoCampo.objects.all()
@@ -2503,7 +2592,11 @@ def configuracoes(request):
             'opcoes': [o for o in opcoes_qs if o.campo == campo_key],
         }
 
-    return render(request, 'inspecoes/configuracoes.html', {'grupos': grupos})
+    return render(request, 'inspecoes/configuracoes.html', {
+        'grupos': grupos,
+        'itens_checklist': ItemChecklist.objects.all(),
+        'grupos_tecnicos': choices_grupo_tecnico(),
+    })
 
 
 # ── Visitas técnicas ──────────────────────────────────────────────────────────
