@@ -114,6 +114,7 @@
             data-bs-target="#pane-{{ esp.pk }}"
             data-esp-pk="{{ esp.pk }}"
             data-create-url="{% url 'inspecoes:achado_create' esp.pk %}"
+            {% if esp.especialidade == 'civil' %}data-checklist-url="{% url 'inspecoes:achado_checklist' esp.pk %}"{% endif %}
             type="button" role="tab"
             aria-controls="pane-{{ esp.pk }}"
             aria-selected="{% if esp.pk == aba_ativa_pk %}true{% else %}false{% endif %}">
@@ -157,6 +158,11 @@
         <a href="{% url 'inspecoes:achado_create' esp.pk %}" class="btn btn-success btn-sm">
           <i class="bi bi-plus-circle"></i> Novo Achado
         </a>
+        {% if esp.especialidade == 'civil' %}
+        <a href="{% url 'inspecoes:achado_checklist' esp.pk %}" class="btn btn-outline-success btn-sm">
+          <i class="bi bi-ui-checks"></i> Checklist do ambiente
+        </a>
+        {% endif %}
         {% endif %}
         {% if esp.achados.exists %}
         <a href="{% url 'inspecoes:analise' esp.pk %}" class="btn btn-primary btn-sm">
@@ -225,6 +231,8 @@
         <div class="d-flex gap-2 align-items-center flex-shrink-0 ms-2">
           {% if achado.em_conformidade %}
           <span class="badge bg-secondary">Em conformidade</span>
+          {% elif achado.pendente_detalhamento %}
+          <span class="badge bg-warning text-dark"><i class="bi bi-hourglass-split"></i> Pendente de detalhamento</span>
           {% elif achado.prioridade_risco == 1 %}
           <span class="badge bg-danger">GUT {{ achado.gut_total }} — Crítico</span>
           {% elif achado.prioridade_risco == 2 %}
@@ -250,7 +258,12 @@
         </div>
       </div>
 
-      {% if not achado.em_conformidade %}
+      {% if achado.pendente_detalhamento %}
+      <div class="mt-1 small text-muted">
+        Não conforme registrado pelo checklist — clique em <i class="bi bi-pencil"></i> para completar descrição, GUT, fotos e recomendação.
+        {% if achado.descricao_nao_conformidade %}<br><span class="text-muted">Observação:</span> <span class="text-body">{{ achado.descricao_nao_conformidade }}</span>{% endif %}
+      </div>
+      {% elif not achado.em_conformidade %}
       <div class="row g-2 mt-1 small">
         <div class="col-md-3">
           <span class="text-muted">Grupo:</span> {{ achado.grupo_tecnico }}
@@ -322,7 +335,8 @@
     var espPk = parseInt(tabBtn.dataset.espPk);
     if (!espPk) return;
     var badge = document.querySelector('[data-esp-badge="' + espPk + '"]');
-    window.prepararEspecialidadeParaCampo(espPk, badge, tabBtn.dataset.createUrl);
+    var paginas = [tabBtn.dataset.createUrl, tabBtn.dataset.checklistUrl].filter(Boolean);
+    window.prepararEspecialidadeParaCampo(espPk, badge, paginas);
   }
 
   function iniciar() {

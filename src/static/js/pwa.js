@@ -72,6 +72,21 @@ async function salvarAchadoOffline(dados) {
   });
 }
 
+// Checklist do ambiente: vários achados numa única transação — ou entram
+// todos na fila, ou nenhum (mesma regra do tx.oncomplete acima).
+async function salvarAchadosOfflineEmLote(lista) {
+  const db = await abrirDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('achados_pendentes', 'readwrite');
+    const store = tx.objectStore('achados_pendentes');
+    const agora = new Date().toISOString();
+    lista.forEach(dados => store.add({ dados: dados, sincronizado: 0, criado_em: agora }));
+    tx.oncomplete = () => resolve(lista.length);
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error('transação abortada'));
+  });
+}
+
 // ── Edição offline ─────────────────────────────────────────────────────────────
 async function salvarEdicaoOffline(dados) {
   const db = await abrirDB();
@@ -283,9 +298,10 @@ function badgeEstado(badgeEl, classe, html) {
 }
 
 // Prepara uma especialidade para uso offline: cacheia a página atual (detalhe),
-// o formulário de novo achado, e — para cada achado — a página de edição e as
-// fotos existentes; salva o baseline de cada achado para o diff de campos tocados.
-window.prepararEspecialidadeParaCampo = async function (espPk, badgeEl, achadoCreateUrl, forcar) {
+// as páginas de criação (novo achado e, na Civil, checklist do ambiente) e — para
+// cada achado — a página de edição e as fotos existentes; salva o baseline de
+// cada achado para o diff de campos tocados.
+window.prepararEspecialidadeParaCampo = async function (espPk, badgeEl, paginasCriacao, forcar) {
   if (!navigator.onLine) return;                 // silencioso: não há como preparar offline
   if (!forcar && espPreparadas.has(espPk)) return;
   if (!('caches' in window)) return;
@@ -313,9 +329,11 @@ window.prepararEspecialidadeParaCampo = async function (espPk, badgeEl, achadoCr
       tx.onerror = () => reject(tx.error);
     });
 
-    // Páginas: detalhe atual da inspeção + formulário de novo achado.
+    // Páginas: detalhe atual da inspeção + páginas de criação de achados.
     await cachearURL(CACHE_PAGINAS, location.pathname);
-    if (achadoCreateUrl) await cachearURL(CACHE_PAGINAS, achadoCreateUrl);
+    for (const url of [].concat(paginasCriacao || [])) {
+      await cachearURL(CACHE_PAGINAS, url);
+    }
 
     // Por achado: página de edição + fotos existentes.
     for (const a of achados) {
@@ -634,6 +652,7 @@ document.addEventListener('visibilitychange', async () => {
 
 // ── Exportar para uso nos formulários ─────────────────────────────────────────
 window.salvarAchadoOffline = salvarAchadoOffline;
+window.salvarAchadosOfflineEmLote = salvarAchadosOfflineEmLote;
 window.salvarEdicaoOffline = salvarEdicaoOffline;
 window.obterAchadoPreparado = obterAchadoPreparado;
 window.comprimirFoto = comprimirFoto;

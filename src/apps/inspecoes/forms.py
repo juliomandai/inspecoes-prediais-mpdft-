@@ -86,6 +86,54 @@ class ConclusaoEspecialidadeForm(forms.ModelForm):
         }
 
 
+def choices_localizacao():
+    labels = OpcaoCampo.objects.filter(campo='localizacao', ativo=True).values_list('label', flat=True)
+    return [('', '— Selecione —')] + [(v, v) for v in labels]
+
+
+def choices_grupo_tecnico():
+    custom = OpcaoCampo.objects.filter(campo='grupo_tecnico', ativo=True).values_list('label', flat=True)
+    return sorted(
+        [(v, v) for _, v in Achado.GRUPO_TECNICO_CHOICES] + [(v, v) for v in custom],
+        key=lambda x: x[1].lower(),
+    )
+
+
+class ChecklistAmbienteForm(forms.Form):
+    """Ambiente informado uma única vez no checklist; a classificação de cada
+    item vem de campos dinâmicos (`item_<pk>` / `obs_<pk>`) lidos em `itens_avaliados`."""
+    CONFORME = 'conforme'
+    NAO_CONFORME = 'nao_conforme'
+    NAO_SE_APLICA = 'na'
+
+    localizacao = forms.ChoiceField(
+        label='Localização',
+        widget=forms.Select(attrs={'class': 'form-select'}),
+    )
+    sub_localizacao = forms.CharField(
+        label='Sub-localização (ambiente)', max_length=200, required=False,
+        widget=forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Ex.: Sala 101, Copa, Banheiro masculino'}),
+    )
+
+    def __init__(self, *args, itens=(), **kwargs):
+        super().__init__(*args, **kwargs)
+        self.itens = list(itens)
+        self.fields['localizacao'].choices = choices_localizacao()
+
+    def clean(self):
+        cleaned = super().clean()
+        avaliados = []
+        for item in self.itens:
+            situacao = self.data.get(f'item_{item.pk}', '')
+            if situacao in (self.CONFORME, self.NAO_CONFORME):
+                obs = self.data.get(f'obs_{item.pk}', '').strip() if situacao == self.NAO_CONFORME else ''
+                avaliados.append((item, situacao, obs))
+        if not avaliados:
+            raise forms.ValidationError('Classifique ao menos um item como "Conforme" ou "Não conforme".')
+        cleaned['itens_avaliados'] = avaliados
+        return cleaned
+
+
 class AchadoForm(forms.ModelForm):
     localizacao = forms.ChoiceField(
         label='Localização',
@@ -161,26 +209,14 @@ class AchadoForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
-        loc_labels = list(
-            OpcaoCampo.objects.filter(campo='localizacao', ativo=True)
-            .values_list('label', flat=True)
-        )
-        loc_choices = [('', '— Selecione —')] + [(v, v) for v in loc_labels]
+        loc_choices = choices_localizacao()
         instance = kwargs.get('instance')
         if instance and instance.pk and instance.localizacao:
-            if instance.localizacao not in loc_labels:
+            if (instance.localizacao, instance.localizacao) not in loc_choices:
                 loc_choices.append((instance.localizacao, instance.localizacao))
         self.fields['localizacao'].choices = loc_choices
 
-        custom_gt = list(
-            OpcaoCampo.objects.filter(campo='grupo_tecnico', ativo=True)
-            .values_list('label', flat=True)
-        )
-        gt_choices = sorted(
-            [(v, v) for _, v in Achado.GRUPO_TECNICO_CHOICES] + [(v, v) for v in custom_gt],
-            key=lambda x: x[1].lower(),
-        )
-        self.fields['grupo_tecnico'].choices = [('', '— Selecione —')] + gt_choices
+        self.fields['grupo_tecnico'].choices = [('', '— Selecione —')] + choices_grupo_tecnico()
 
         custom_ra = list(
             OpcaoCampo.objects.filter(campo='requisito_afetado', ativo=True)
